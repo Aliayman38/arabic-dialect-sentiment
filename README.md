@@ -65,7 +65,7 @@ arabic-dialect-sentiment/
 
 ### 1. Install dependencies
 ```bash
-git clone https://github.com/YOUR_USERNAME/arabic-dialect-sentiment
+git clone https://github.com/Aliayman38/arabic-dialect-sentiment
 cd arabic-dialect-sentiment
 pip install -r requirements.txt
 ```
