@@ -27,9 +27,6 @@ from sklearn.metrics import f1_score
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)s  %(message)s")
 
-# ──────────────────────────────────────────────────────────
-# التصنيفات المحدثة لتتطابق مع أوزان النموذج المدرب
-# ──────────────────────────────────────────────────────────
 DIALECT_LABELS = ['EGY', 'GLF', 'LAV', 'MSA', 'NOR']
 SENTIMENT_LABELS = ["positive", "negative"]
 
