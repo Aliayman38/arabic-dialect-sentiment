@@ -21,7 +21,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from transformers import AutoTokenizer
 
-# إصلاح مسارات الاستدعاء عند التشغيل من المجلد الجذري للمشروع
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
@@ -31,23 +30,18 @@ from training.train import MultiTaskArabicModel, DIALECT_LABELS, SENTIMENT_LABEL
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("arabic_dialect_api")
 
-# ──────────────────────────────────────────────────────────
-# الروابط والمفاتيح المتوافقة مع واجهة المستخدم (UI Mapping)
-# ──────────────────────────────────────────────────────────
+
 MODEL_PATH = "./models/multitask_v2"
 
-# تحويل رموز الداتا سيت إلى كلمات برمجية مفهومة للواجهة الأمامية
 UI_DIALECT_MAP = {
     'EGY': 'egyptian',
     'GLF': 'gulf',
-    'LAV': 'levantine',  # يغطي الشامي والأردني في الواجهة
+    'LAV': 'levantine',  
     'MSA': 'msa',
     'NOR': 'moroccan'
 }
 
-# ──────────────────────────────────────────────────────────
-# فئة الاستدلال وبناء التوقعات (Inference Engine)
-# ──────────────────────────────────────────────────────────
+
 class MultiTaskPredictor:
     def __init__(self, model_dir: str):
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -60,7 +54,6 @@ class MultiTaskPredictor:
             n_sentiments=len(SENTIMENT_LABELS)
         )
         
-        # تحميل الأوزان المدربة
         state_dict = torch.load(f"{model_dir}/model.pt", map_location=self.device)
         self.model.load_state_dict(state_dict)
         self.model.to(self.device)
@@ -79,11 +72,9 @@ class MultiTaskPredictor:
             dialect_logits = self.model(**inputs, task="dialect")
             sentiment_logits = self.model(**inputs, task="sentiment")
             
-            # حساب الاحتمالات عبر Softmax لملء الرسوم البيانية في الـ UI
             dialect_probs = F.softmax(dialect_logits, dim=-1).cpu().numpy()[0]
             sentiment_probs = F.softmax(sentiment_logits, dim=-1).cpu().numpy()[0]
             
-        # تحديد الفئات الأعلى كفاءة
         pred_dial_idx = dialect_probs.argmax()
         pred_sent_idx = sentiment_probs.argmax()
         
@@ -91,10 +82,8 @@ class MultiTaskPredictor:
         ui_dial_label = UI_DIALECT_MAP.get(raw_dial_label, "unknown")
         ui_sent_label = SENTIMENT_LABELS[pred_sent_idx]
 
-        # بناء هيكل توزيSub-scores للتوافق التام مع واجهة index.html
         dialect_scores = {UI_DIALECT_MAP[l]: float(p) for l, p in zip(DIALECT_LABELS, dialect_probs)}
         
-        # الواجهة تتوقع 3 فئات للمشاعر (إيجابي، سلبي، محايد)، نقوم بملء المحايد بـ 0 لكون النموذج الحالي ثنائي
         sentiment_scores = {
             "positive": float(sentiment_probs[0]),
             "negative": float(sentiment_probs[1]),
@@ -119,15 +108,12 @@ class MultiTaskPredictor:
             "processing_time_ms": duration_ms
         }
 
-# ──────────────────────────────────────────────────────────
-# إعداد خادم FastAPI والـ Endpoints
-# ──────────────────────────────────────────────────────────
+
 _predictor: Optional[MultiTaskPredictor] = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _predictor
-    # تحميل النموذج مرة واحدة عند إقلاع السيرفر وتخزينه في الذاكرة
     _predictor = MultiTaskPredictor(MODEL_PATH)
     yield
     logger.info("Shutting down Server…")

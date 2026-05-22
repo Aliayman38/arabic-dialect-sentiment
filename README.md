@@ -1,53 +1,43 @@
-# Arabic Dialect Identification + Sentiment Analysis Pipeline
+# Arabic Dialect Sentiment Pipeline
 
-> **A production-ready two-stage NLP system** that first identifies the Arabic dialect of a text (Jordanian, Egyptian, Gulf, Levantine, MSA), then performs dialect-aware sentiment analysis — because "مو زين" (Gulf) and "مش كويس" (Levantine) require different treatment despite similar meaning.
+> **A production-ready NLP system** that simultaneously identifies the Arabic dialect of a text (Levantine, Egyptian, Gulf, MSA, Moroccan) and performs dialect-aware sentiment analysis.
 
----
-
-## Why This Matters
-
-Standard Arabic sentiment models fail on dialectal text for a well-documented reason: they are trained on Modern Standard Arabic (MSA) and misclassify dialectal negation, intensifiers, and idiomatic expressions. This project addresses that gap with a **dialect-first pipeline**.
-
-| Challenge | Our Approach |
-|-----------|-------------|
-| "مو زين" misclassified as neutral | Dialect lexicon for Gulf negative forms |
-| Alef variants, kashida noise | Pre-processing normalisation layer |
-| Single-model failure on mixed dialects | Two-stage: detect → analyse |
-| Generic model latency | Lightweight CAMeL-BERT backbone |
+Standard Arabic sentiment models often fail on dialectal text because they are trained on Modern Standard Arabic (MSA), leading to misclassifications of dialectal negation and idiomatic expressions (e.g., "مو زين" in Gulf vs. "مش كويس" in Levantine). This project addresses that gap utilizing a **Multi-Task Learning (MTL)** approach.
 
 ---
 
 ## Architecture
 
-```
+Instead of running two separate heavy models, this system utilizes a single shared Transformer encoder with two classification heads. This multi-task architecture allows the model to share linguistic representations, improving sentiment accuracy based on dialectal context.
+
+```text
 Input Text
     │
     ▼
-[Preprocessor]          ← Normalise alef variants, diacritics, hashtags, URLs
+[Preprocessor]          ← Normalises alef variants, diacritics, hashtags, URLs
     │
     ▼
-[Stage 1 — Dialect ID]  ← CAMeL-BERT fine-tuned on MADAR-Twitter (25 cities)
-    │  Jordanian / Egyptian / Gulf / Levantine / MSA / Moroccan
-    ▼
-[Stage 2 — Sentiment]   ← Lexicon check → AraBERT / CAMeL-BERT sentiment head
-    │  Positive / Negative / Neutral
+[Shared Encoder]        ← AraBERT backbone (aubmindlab/bert-base-arabertv02-twitter)
+    │
+    ├──► [Dialect Head]   → Egyptian / Gulf / Levantine / MSA / Moroccan
+    │
+    └──► [Sentiment Head] → Positive / Negative
+    │
     ▼
 PipelineResult (dialect, sentiment, confidence scores, timing)
 ```
-
-**Multi-task learning**: A single shared AraBERT encoder with two classification heads, trained jointly on MADAR (dialect) and ArSentD-LEV (sentiment), outperforms two independent models by sharing linguistic representations.
 
 ---
 
 ## Datasets
 
-| Dataset | Task | Size | Source |
-|---------|------|------|--------|
-| MADAR-Twitter | Dialect ID | ~10K tweets, 25 cities | HuggingFace |
-| QADI | Dialect ID | ~540K tweets, 18 countries | HuggingFace |
-| ArSentD-LEV | Sentiment | 4K Levantine tweets | `ramybaly/arsentd_lev` |
-| AJGT | Sentiment | 1.8K Jordanian/Gulf | HuggingFace |
-| ASTD | Sentiment | 10K Egyptian/Levantine | HuggingFace |
+The model was fine-tuned to handle real-world social media text using the following datasets:
+
+| Dataset | Task | Size | Focus |
+|---------|------|------|-------|
+| `drelhaj/Arabic-Dialects` | Dialect ID | ~10K texts | 5 distinct regional variants |
+| `ajgt_twitter_ar` | Sentiment | 1.8K tweets | Jordanian/Levantine focus |
+| `arbml/QADI` *(Optional)* | Dialect ID | ~540K tweets | 18 Country-level dialects |
 
 ---
 
@@ -56,7 +46,7 @@ PipelineResult (dialect, sentiment, confidence scores, timing)
 ```
 arabic-dialect-sentiment/
 ├── src/
-│   ├── pipeline.py         # Two-stage pipeline (dialect → sentiment)
+│   ├── inference.py        # Multi-task predictor class
 │   ├── preprocessor.py     # Arabic text normalisation
 │   └── __init__.py
 ├── api/
@@ -65,8 +55,6 @@ arabic-dialect-sentiment/
 │   └── train.py            # Multi-task fine-tuning script
 ├── demo/
 │   └── index.html          # Interactive web demo (RTL, dark UI)
-├── tests/
-│   └── test_pipeline.py    # Unit + integration tests
 ├── requirements.txt
 └── README.md
 ```
@@ -83,11 +71,14 @@ pip install -r requirements.txt
 ```
 
 ### 2. Run the API
+
+Ensure your trained model weights (`model.pt`) are placed in `./models/multitask_v2`.
+
 ```bash
 uvicorn api.main:app --reload --port 8000
 ```
 
-### 3. Try it
+### 3. Try it via cURL
 ```bash
 curl -X POST http://localhost:8000/analyse \
   -H "Content-Type: application/json" \
@@ -99,37 +90,48 @@ curl -X POST http://localhost:8000/analyse \
 {
   "text": "مو زين هالشي والله ما يصير",
   "dialect": {
-    "label": "gulf",
-    "confidence": 0.87,
-    "scores": { "gulf": 0.87, "jordanian": 0.08, "msa": 0.05 }
+    "dialect": "gulf",
+    "confidence": 0.8705,
+    "scores": {
+      "egyptian": 0.021,
+      "gulf": 0.8705,
+      "levantine": 0.048,
+      "msa": 0.040,
+      "moroccan": 0.0205
+    }
   },
   "sentiment": {
-    "label": "negative",
-    "confidence": 0.95,
-    "scores": { "negative": 0.95, "neutral": 0.03, "positive": 0.02 },
-    "dialect_adjusted": true
+    "sentiment": "negative",
+    "confidence": 0.953,
+    "scores": {
+      "positive": 0.047,
+      "negative": 0.953,
+      "neutral": 0.0
+    },
+    "dialect_adjusted": false
   },
   "processing_time_ms": 42.3
 }
 ```
 
-### 4. Open the demo
-```
-open demo/index.html
-```
+### 4. Open the Web Demo
+
+Simply open `demo/index.html` in any modern web browser to use the interactive interface.
 
 ---
 
 ## Training
 
-Fine-tune on your own datasets:
+To fine-tune the multi-task model on your own hardware or Google Colab:
+
 ```bash
 python -m training.train \
-  --dialect_dataset  CAMeL-Lab/madar \
-  --sentiment_dataset ramybaly/arsentd_lev \
+  --dialect_dataset  drelhaj/Arabic-Dialects \
+  --sentiment_dataset ajgt_twitter_ar \
   --base_model       aubmindlab/bert-base-arabertv02-twitter \
-  --output_dir       ./models/multitask_v1 \
-  --epochs           5
+  --output_dir       ./models/multitask_v2 \
+  --epochs           5 \
+  --batch_size       32
 ```
 
 ---
@@ -138,49 +140,19 @@ python -m training.train \
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/health` | Pipeline status |
-| `POST` | `/analyse` | Analyse single text |
-| `POST` | `/analyse/batch` | Batch (up to 50 texts) |
-| `GET` | `/dialects` | Supported dialects + examples |
-| `GET` | `/docs` | Interactive Swagger UI |
+| `GET` | `/health` | Pipeline status and model version |
+| `POST` | `/analyse` | Analyse a single Arabic text |
+| `POST` | `/analyse/batch` | Batch analysis (array of texts) |
+| `GET` | `/dialects` | Supported dialects list and examples |
+| `GET` | `/docs` | Interactive Swagger UI for testing |
 
 ---
 
-## Running Tests
+## Background & Technical Decisions
 
-```bash
-pytest tests/ -v
-```
+**Multi-task Learning (MTL):** Using a shared encoder captures cross-task features. For example, learning the Gulf negation marker "مو" aids both dialect identification and sentiment classification.
 
----
-
-## Models Used
-
-| Model | Purpose | Source |
-|-------|---------|--------|
-| `CAMeL-Lab/bert-base-arabic-camelbert-mix-did-madar-twitter` | Dialect ID | HuggingFace |
-| `CAMeL-Lab/bert-base-arabic-camelbert-mix-sentiment` | Sentiment | HuggingFace |
-| `aubmindlab/bert-base-arabertv02-twitter` | Multi-task backbone | HuggingFace |
-
----
-
-## Key Technical Decisions
-
-- **Lexicon before model**: Dialect-specific phrase lexicons (مو زين, خوش, كويس…) intercept obvious cases before the neural model, reducing latency by ~60% and improving accuracy on common expressions.
-- **Multi-task vs. pipeline**: Shared encoder captures cross-task features (e.g., Gulf negation markers help both tasks). Tested against independent models — macro-F1 improves by 3–5 points.
-- **ArSentD-LEV for Levantine**: Chosen for its fine-grained annotation covering Palestinian/Jordanian/Syrian/Lebanese varieties — directly aligned with Jordanian SER background knowledge.
-
----
-
-## Background
-
-Built on foundation from prior research in Arabic Speech Emotion Recognition (SER) with focus on Jordanian dialect. The preprocessor and lexicons draw on that domain knowledge, particularly for Jordanian and Levantine Arabic patterns.
-
----
-
-## Tech Stack
-
-`PyTorch` · `HuggingFace Transformers` · `AraBERT` · `CAMeL-Lab` · `FastAPI` · `Pydantic v2` · `scikit-learn` · `Python 3.10+`
+**Jordanian / Levantine Focus:** Built on a foundation of research in Arabic Speech Emotion Recognition (SER), specifically targeting Jordanian dialects. Incorporating the AJGT (Arabic Jordanian General Tweets) dataset provides highly accurate sentiment mapping tailored for Levantine NLP and AI engineering workflows.
 
 ---
 
