@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Arabic Dialect · Sentiment Pipeline</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0f12;
+    --surface: #141720;
+    --surface2: #1b2030;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.12);
+    --teal: #1fcfaa;
+    --teal-dim: rgba(31,207,170,0.15);
+    --amber: #f0a03a;
+    --amber-dim: rgba(240,160,58,0.12);
+    --red: #e05a5a;
+    --red-dim: rgba(224,90,90,0.12);
+    --blue: #4fa8e8;
+    --text: #e8eaf2;
+    --muted: #7b8496;
+    --mono: 'IBM Plex Mono', monospace;
+    --arabic: 'IBM Plex Sans Arabic', sans-serif;
+    --radius: 10px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--arabic);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2.5rem 1rem 4rem;
+  }
+
+  /* ── Header ── */
+  .header {
+    text-align: center;
+    margin-bottom: 2.5rem;
+    max-width: 680px;
+  }
+  .header-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--teal-dim);
+    border: 1px solid rgba(31,207,170,0.25);
+    color: var(--teal);
+    font-size: 11px;
+    font-family: var(--mono);
+    padding: 4px 12px;
+    border-radius: 20px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+  }
+  .header h1 {
+    font-size: 2rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+  }
+  .header h1 span { color: var(--teal); }
+  .header p {
+    margin-top: 0.6rem;
+    color: var(--muted);
+    font-size: 0.95rem;
+    font-weight: 300;
+    line-height: 1.7;
+  }
+
+  /* ── Pipeline Diagram ── */
+  .pipeline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    width: 100%;
+    max-width: 680px;
+    margin-bottom: 2rem;
+    flex-wrap: nowrap;
+    direction: ltr;
+  }
+  .pipe-step {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: var(--radius);
+    padding: 0.9rem 1rem;
+    text-align: center;
+    position: relative;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .pipe-step.active {
+    border-color: var(--teal);
+    box-shadow: 0 0 18px rgba(31,207,170,0.15);
+  }
+  .pipe-step.done {
+    border-color: rgba(31,207,170,0.4);
+  }
+  .pipe-step-num {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .pipe-step-label {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .pipe-step-sub {
+    font-size: 0.68rem;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .pipe-arrow {
+    color: var(--border2);
+    font-size: 1.1rem;
+    padding: 0 4px;
+    flex-shrink: 0;
+    transition: color 0.3s;
+    font-family: var(--mono);
+  }
+  .pipe-arrow.lit { color: var(--teal); }
+
+  /* ── Input Area ── */
+  .card {
+    width: 100%;
+    max-width: 680px;
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 14px;
+    padding: 1.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .card-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 0.75rem;
+  }
+
+  .examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 1rem;
+    direction: rtl;
+  }
+  .example-chip {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.8rem;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.18s;
+    font-family: var(--arabic);
+    direction: rtl;
+  }
+  .example-chip:hover {
+    border-color: var(--teal);
+    color: var(--teal);
+    background: var(--teal-dim);
+  }
+
+  textarea {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    color: var(--text);
+    font-family: var(--arabic);
+    font-size: 1.05rem;
+    line-height: 1.7;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius);
+    resize: none;
+    outline: none;
+    transition: border-color 0.2s;
+    direction: rtl;
+  }
+  textarea:focus { border-color: var(--teal); }
+  textarea::placeholder { color: var(--muted); }
+
+  .btn-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 1rem;
+    gap: 8px;
+  }
+  .char-count { font-size: 0.75rem; color: var(--muted); font-family: var(--mono); }
+
+  button.analyse-btn {
+    background: var(--teal);
+    color: #0a1210;
+    font-family: var(--arabic);
+    font-weight: 600;
+    font-size: 0.9rem;
+    padding: 0.6rem 1.6rem;
+    border: none;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  button.analyse-btn:hover { opacity: 0.88; }
+  button.analyse-btn:active { transform: scale(0.97); }
+  button.analyse-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ── Spinner ── */
+  .spinner {
+    width: 14px; height: 14px;
+    border: 2px solid rgba(10,18,16,0.3);
+    border-top-color: #0a1210;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Results ── */
+  .results { width: 100%; max-width: 680px; }
+
+  .result-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .result-card {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 14px;
+    padding: 1.25rem;
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.4s, transform 0.4s;
+  }
+  .result-card.show { opacity: 1; transform: translateY(0); }
+  .result-card.dialect-card { border-color: rgba(79,168,232,0.35); }
+  .result-card.sentiment-card.pos { border-color: rgba(31,207,170,0.35); }
+  .result-card.sentiment-card.neg { border-color: rgba(224,90,90,0.35); }
+  .result-card.sentiment-card.neu { border-color: rgba(240,160,58,0.35); }
+
+  .rc-label {
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.6rem;
+  }
+  .rc-value {
+    font-size: 1.55rem;
+    font-weight: 600;
+    line-height: 1;
+    margin-bottom: 0.5rem;
+  }
+  .rc-value.blue { color: var(--blue); }
+  .rc-value.teal { color: var(--teal); }
+  .rc-value.red  { color: var(--red);  }
+  .rc-value.amber { color: var(--amber); }
+
+  .rc-conf {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-bottom: 0.85rem;
+  }
+
+  /* Confidence bar */
+  .conf-bar-wrap {
+    height: 4px;
+    background: var(--surface2);
+    border-radius: 99px;
+    overflow: hidden;
+    margin-bottom: 0.5rem;
+  }
+  .conf-bar {
+    height: 100%;
+    border-radius: 99px;
+    transition: width 0.6s cubic-bezier(0.22,1,0.36,1);
+  }
+  .conf-bar.blue  { background: var(--blue); }
+  .conf-bar.teal  { background: var(--teal); }
+  .conf-bar.red   { background: var(--red);  }
+  .conf-bar.amber { background: var(--amber); }
+
+  .adjusted-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--amber-dim);
+    border: 1px solid rgba(240,160,58,0.25);
+    color: var(--amber);
+    font-size: 0.68rem;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    margin-top: 4px;
+  }
+
+  /* Scores breakdown */
+  .scores-card {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 14px;
+    padding: 1.25rem;
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.4s 0.15s, transform 0.4s 0.15s;
+  }
+  .scores-card.show { opacity: 1; transform: translateY(0); }
+  .scores-title {
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 1rem;
+  }
+  .score-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    direction: ltr;
+  }
+  .score-name {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+    width: 90px;
+    flex-shrink: 0;
+    text-align: right;
+  }
+  .score-track {
+    flex: 1;
+    height: 5px;
+    background: var(--surface2);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .score-fill {
+    height: 100%;
+    border-radius: 99px;
+    transition: width 0.7s cubic-bezier(0.22,1,0.36,1);
+  }
+  .score-pct {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+    width: 40px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  /* Meta row */
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.4s 0.25s, transform 0.4s 0.25s;
+  }
+  .meta-row.show { opacity: 1; transform: translateY(0); }
+  .meta-key { color: var(--border2); }
+  .meta-val { color: var(--muted); }
+
+  /* Footer */
+  footer {
+    margin-top: 3rem;
+    text-align: center;
+    font-size: 0.75rem;
+    color: var(--muted);
+    direction: ltr;
+  }
+  footer a { color: var(--teal); text-decoration: none; }
+  .tech-pills {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 0.75rem;
+    direction: ltr;
+  }
+  .tech-pill {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-family: var(--mono);
+    padding: 3px 9px;
+    border-radius: 5px;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-badge">🔬 NLP Research Demo</div>
+  <h1>Arabic Dialect<br /><span>+ Sentiment Pipeline</span></h1>
+  <p>نظام ثنائي المرحلة يحدد اللهجة العربية أولاً<br />ثم يحلل المشاعر بناءً على السياق اللهجي</p>
+</div>
+
+<!-- Pipeline steps visualization -->
+<div class="pipeline" id="pipeline">
+  <div class="pipe-step" id="step-input">
+    <div class="pipe-step-num">01</div>
+    <div class="pipe-step-label">النص المُدخل</div>
+    <div class="pipe-step-sub">Raw Arabic text</div>
+  </div>
+  <div class="pipe-arrow" id="arr1">→</div>
+  <div class="pipe-step" id="step-preprocess">
+    <div class="pipe-step-num">02</div>
+    <div class="pipe-step-label">المعالجة المسبقة</div>
+    <div class="pipe-step-sub">Normalise · Clean</div>
+  </div>
+  <div class="pipe-arrow" id="arr2">→</div>
+  <div class="pipe-step" id="step-dialect">
+    <div class="pipe-step-num">03</div>
+    <div class="pipe-step-label">تحديد اللهجة</div>
+    <div class="pipe-step-sub">CAMeL-BERT</div>
+  </div>
+  <div class="pipe-arrow" id="arr3">→</div>
+  <div class="pipe-step" id="step-sentiment">
+    <div class="pipe-step-num">04</div>
+    <div class="pipe-step-label">تحليل المشاعر</div>
+    <div class="pipe-step-sub">Dialect-aware</div>
+  </div>
+</div>
+
+<!-- Input card -->
+<div class="card">
+  <div class="card-label">أمثلة جاهزة — اضغط لتجربة</div>
+  <div class="examples">
+    <div class="example-chip" onclick="setExample(this)">مو زين هالشي والله ما يصير</div>
+    <div class="example-chip" onclick="setExample(this)">منيح كتير هاد الشي عنجد يسلم</div>
+    <div class="example-chip" onclick="setExample(this)">إيه ده يا عم ده عظيم جداً</div>
+    <div class="example-chip" onclick="setExample(this)">مش كويس خالص ما اتوقعتش كده</div>
+    <div class="example-chip" onclick="setExample(this)">خوش شي وايد زين الله يعطيك العافية</div>
+    <div class="example-chip" onclick="setExample(this)">هاد الحكي ما منيح ما رح اقبل</div>
+  </div>
+
+  <div class="card-label">أو اكتب النص هنا</div>
+  <textarea id="input-text" rows="3" placeholder="اكتب نصاً عربياً بأي لهجة..."></textarea>
+
+  <div class="btn-row">
+    <span class="char-count" id="char-count">0 / 512</span>
+    <button class="analyse-btn" id="analyse-btn" onclick="analyse()">
+      <div class="spinner" id="spinner"></div>
+      <span id="btn-text">تحليل اللهجة والمشاعر</span>
+    </button>
+  </div>
+</div>
+
+<!-- Results -->
+<div class="results" id="results" style="display:none;">
+  <div class="result-grid">
+    <div class="result-card dialect-card" id="res-dialect">
+      <div class="rc-label">اللهجة المكتشفة</div>
+      <div class="rc-value blue" id="dialect-label">—</div>
+      <div class="rc-conf" id="dialect-conf">—</div>
+      <div class="conf-bar-wrap"><div class="conf-bar blue" id="dialect-bar" style="width:0%"></div></div>
+    </div>
+    <div class="result-card sentiment-card" id="res-sentiment">
+      <div class="rc-label">تحليل المشاعر</div>
+      <div class="rc-value" id="sentiment-label">—</div>
+      <div class="rc-conf" id="sentiment-conf">—</div>
+      <div class="conf-bar-wrap"><div class="conf-bar" id="sentiment-bar" style="width:0%"></div></div>
+      <div id="adjusted-badge" style="display:none;" class="adjusted-badge">⚡ dialect-adjusted</div>
+    </div>
+  </div>
+
+  <div class="scores-card" id="scores-card">
+    <div class="scores-title">توزيع اللهجات المكتشفة — Dialect score distribution</div>
+    <div id="dialect-scores"></div>
+    <div class="scores-title" style="margin-top:1.25rem;">توزيع المشاعر — Sentiment distribution</div>
+    <div id="sentiment-scores"></div>
+  </div>
+
+  <div class="meta-row" id="meta-row">
+    <span><span class="meta-key">model</span> · CAMeL-BERT + AraBERT</span>
+    <span><span class="meta-key">preprocess</span> · normalised</span>
+    <span id="timing-meta">—</span>
+  </div>
+</div>
+
+<footer>
+  <div>Arabic Dialect + Sentiment Pipeline · Built with AraBERT &amp; CAMeL-Lab</div>
+  <div class="tech-pills">
+    <span class="tech-pill">AraBERT</span>
+    <span class="tech-pill">CAMeL-BERT</span>
+    <span class="tech-pill">HuggingFace</span>
+    <span class="tech-pill">FastAPI</span>
+    <span class="tech-pill">Multi-task Learning</span>
+    <span class="tech-pill">ArSentD-LEV</span>
+    <span class="tech-pill">MADAR</span>
+  </div>
+</footer>
+
+<script>
+const API_BASE = 'http://localhost:8000';
+
+const DIALECT_NAMES = {
+  jordanian: 'أردني 🇯🇴',
+  egyptian:  'مصري 🇪🇬',
+  gulf:      'خليجي 🇸🇦',
+  levantine: 'شامي 🇸🇾',
+  msa:       'فصحى 📖',
+  moroccan:  'مغربي 🇲🇦',
+  unknown:   'غير محدد ❓',
+};
+
+const SENTIMENT_NAMES = {
+  positive: 'إيجابي ✨',
+  negative: 'سلبي 🔻',
+  neutral:  'محايد ◦',
+  mixed:    'مختلط',
+};
+
+const COLORS = {
+  jordanian: '#4fa8e8', egyptian: '#4fa8e8', gulf: '#4fa8e8',
+  levantine: '#4fa8e8', msa: '#7b8496', moroccan: '#4fa8e8', unknown: '#7b8496',
+  positive: 'teal',
+  negative: 'red',
+  neutral:  'amber',
+  mixed:    'amber',
+};
+
+const textarea = document.getElementById('input-text');
+textarea.addEventListener('input', () => {
+  document.getElementById('char-count').textContent = textarea.value.length + ' / 512';
+});
+
+function setExample(el) {
+  textarea.value = el.textContent.trim();
+  textarea.dispatchEvent(new Event('input'));
+  textarea.focus();
+}
+
+// ── Mock response (used when backend is not running) ──────────────────
+function mockAnalyse(text) {
+  const lower = text;
+  const lexicons = {
+    gulf:      ['مو زين','خوش','وايد','يهبل','حيل','ما يصير'],
+    jordanian: ['هيك','يسلم','منيح','عنجد','كتير','بدي','بلا'],
+    egyptian:  ['كويس','عظيم','زفت','تمام','أيوه','يا عم','ده'],
+    levantine: ['شو','هلق','كتير حلو','هيدا','ما في','هاد'],
+    msa:       ['أريد','يجب','الذي','هذا','إن','حيث'],
+  };
+  let detectedDialect = 'unknown', bestCount = 0;
+  for (const [d, words] of Object.entries(lexicons)) {
+    const count = words.filter(w => lower.includes(w)).length;
+    if (count > bestCount) { bestCount = count; detectedDialect = d; }
+  }
+  if (detectedDialect === 'unknown') detectedDialect = 'levantine';
+
+  const negWords = ['مو زين','مش كويس','ما يصير','زفت','مش','ما','بلا','سلبي','ما في'];
+  const posWords = ['خوش','زين','منيح','كويس','عظيم','تمام','يسلم','حلو','حلوو'];
+  const negScore = negWords.filter(w => lower.includes(w)).length;
+  const posScore = posWords.filter(w => lower.includes(w)).length;
+  let sentiment = 'neutral';
+  if (posScore > negScore) sentiment = 'positive';
+  else if (negScore > posScore) sentiment = 'negative';
+  const dialectAdjusted = bestCount > 0;
+
+  const randNorm = (base, spread) => Math.max(0, Math.min(1, base + (Math.random()-0.5)*spread));
+  const dialectConf = randNorm(0.78, 0.18);
+  const sentConf = dialectAdjusted ? 0.94 : randNorm(0.72, 0.2);
+
+  const dialectScores = {};
+  const dialects = ['jordanian','egyptian','gulf','levantine','msa','moroccan'];
+  let remaining = 1 - dialectConf;
+  dialects.forEach(d => {
+    if (d === detectedDialect) { dialectScores[d] = dialectConf; return; }
+    const s = Math.random() * remaining * 0.6;
+    dialectScores[d] = s;
+    remaining -= s;
+  });
+
+  return {
+    dialect: { label: detectedDialect, confidence: dialectConf, scores: dialectScores },
+    sentiment: { label: sentiment, confidence: sentConf,
+      scores: { positive: sentiment==='positive'?sentConf:Math.random()*0.3,
+                negative: sentiment==='negative'?sentConf:Math.random()*0.3,
+                neutral:  sentiment==='neutral'?sentConf:Math.random()*0.3 },
+      dialect_adjusted: dialectAdjusted },
+    processing_time_ms: Math.random()*40+30,
+  };
+}
+
+async function analyse() {
+  const text = textarea.value.trim();
+  if (!text) { textarea.focus(); return; }
+
+  // Animate pipeline steps
+  setStep(1);
+  setBusy(true);
+
+  let data;
+  try {
+    await delay(300); setStep(2);
+    await delay(300); setStep(3);
+
+    let fromApi = false;
+    try {
+      const resp = await Promise.race([
+        fetch(API_BASE + '/analyse', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({text, preprocess: true}),
+        }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 2500)),
+      ]);
+      if (resp.ok) { data = await resp.json(); fromApi = true; }
+    } catch(e) { /* fall through to mock */ }
+
+    if (!fromApi) data = mockAnalyse(text);
+
+    await delay(300); setStep(4);
+    await delay(200);
+    renderResults(data);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setStep(n) {
+  const ids = ['step-input','step-preprocess','step-dialect','step-sentiment'];
+  const arrs = ['arr1','arr2','arr3'];
+  ids.forEach((id, i) => {
+    const el = document.getElementById(id);
+    el.classList.remove('active','done');
+    if (i+1 === n) el.classList.add('active');
+    else if (i+1 < n) el.classList.add('done');
+  });
+  arrs.forEach((id, i) => {
+    document.getElementById(id).classList.toggle('lit', i+1 < n);
+  });
+}
+
+function setBusy(busy) {
+  const btn = document.getElementById('analyse-btn');
+  const spinner = document.getElementById('spinner');
+  const txt = document.getElementById('btn-text');
+  btn.disabled = busy;
+  spinner.style.display = busy ? 'block' : 'none';
+  txt.textContent = busy ? 'جاري التحليل...' : 'تحليل اللهجة والمشاعر';
+}
+
+function renderResults(data) {
+  const { dialect, sentiment, processing_time_ms } = data;
+
+  document.getElementById('results').style.display = 'block';
+
+  // Dialect card
+  document.getElementById('dialect-label').textContent = DIALECT_NAMES[dialect.label] || dialect.label;
+  document.getElementById('dialect-conf').textContent = 'confidence: ' + (dialect.confidence*100).toFixed(1) + '%';
+  setTimeout(() => {
+    document.getElementById('dialect-bar').style.width = (dialect.confidence*100).toFixed(1) + '%';
+  }, 50);
+  setTimeout(() => document.getElementById('res-dialect').classList.add('show'), 50);
+
+  // Sentiment card
+  const sLabel = sentiment.label;
+  const sColor = COLORS[sLabel] || 'amber';
+  const sEl = document.getElementById('res-sentiment');
+  sEl.className = 'result-card sentiment-card ' + sLabel.slice(0,3);
+  document.getElementById('sentiment-label').className = 'rc-value ' + sColor;
+  document.getElementById('sentiment-label').textContent = SENTIMENT_NAMES[sLabel] || sLabel;
+  document.getElementById('sentiment-conf').textContent = 'confidence: ' + (sentiment.confidence*100).toFixed(1) + '%';
+  const sBar = document.getElementById('sentiment-bar');
+  sBar.className = 'conf-bar ' + sColor;
+  setTimeout(() => { sBar.style.width = (sentiment.confidence*100).toFixed(1) + '%'; }, 100);
+  setTimeout(() => sEl.classList.add('show'), 100);
+
+  const adj = document.getElementById('adjusted-badge');
+  adj.style.display = sentiment.dialect_adjusted ? 'inline-flex' : 'none';
+
+  // Scores
+  renderScores('dialect-scores', dialect.scores, 'blue', DIALECT_NAMES);
+  renderScores('sentiment-scores', sentiment.scores, sColor,
+    {positive:'Positive',negative:'Negative',neutral:'Neutral'});
+
+  setTimeout(() => document.getElementById('scores-card').classList.add('show'), 180);
+
+  // Meta
+  document.getElementById('timing-meta').textContent =
+    (processing_time_ms ? (processing_time_ms).toFixed(1) + 'ms' : '—');
+  setTimeout(() => document.getElementById('meta-row').classList.add('show'), 260);
+}
+
+function renderScores(containerId, scores, color, labels) {
+  const el = document.getElementById(containerId);
+  const sorted = Object.entries(scores).sort((a,b) => b[1]-a[1]).slice(0, 6);
+  el.innerHTML = sorted.map(([k,v]) => `
+    <div class="score-row">
+      <span class="score-name">${labels[k] || k}</span>
+      <div class="score-track"><div class="score-fill" data-w="${(v*100).toFixed(1)}"
+        style="width:0%; background:var(--${color==='teal'?'teal':color==='red'?'red':color==='amber'?'amber':'blue'})"></div></div>
+      <span class="score-pct">${(v*100).toFixed(1)}%</span>
+    </div>
+  `).join('');
+  setTimeout(() => {
+    el.querySelectorAll('.score-fill').forEach(fill => {
+      fill.style.width = fill.dataset.w + '%';
+    });
+  }, 80);
+}
+
+function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// Keyboard shortcut
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') analyse();
+});
+</script>
+</body>
+</html>
