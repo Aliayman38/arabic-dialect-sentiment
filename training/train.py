@@ -3,7 +3,10 @@ Multi-Task Training Script
 ==========================
 Fine-tunes AraBERT jointly on:
   Task A — Dialect Identification  (drelhaj/Arabic-Dialects - full_text)
-  Task B — Sentiment Classification (ajgt_twitter_ar)
+  Task B — Sentiment Classification (komari6/ajgt_twitter_ar)
+
+Macro-F1 is reported on validation data after each epoch and on held-out test
+data once, at the end.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from dataclasses import dataclass
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from datasets import load_dataset
+from datasets import ClassLabel, load_dataset
 from transformers import (
     AutoTokenizer,
     AutoModel,
@@ -88,7 +91,18 @@ def load_dialect_data(dataset_name: str, tokenizer, max_length: int = 128):
     return ds
 
 
-def load_sentiment_data(dataset_name: str, tokenizer, max_length: int = 128):
+def ensure_eval_splits(ds, seed: int):
+    """Hold out 10% each for test and validation when the dataset lacks them."""
+    for name, fraction in (("test", 0.10), ("validation", 1 / 9)):
+        if name not in ds:
+            parts = ds["train"].train_test_split(
+                test_size=fraction, seed=seed, stratify_by_column="labels"
+            )
+            ds["train"], ds[name] = parts["train"], parts["test"]
+    return ds
+
+
+def load_sentiment_data(dataset_name: str, tokenizer, max_length: int = 128, seed: int = 42):
     logger.info("Loading sentiment dataset: %s", dataset_name)
     ds = load_dataset(dataset_name)
 
@@ -115,6 +129,8 @@ def load_sentiment_data(dataset_name: str, tokenizer, max_length: int = 128):
 
     ds = ds.map(tokenise, batched=True)
     ds = ds.map(encode_label, batched=True)
+    ds = ds.cast_column("labels", ClassLabel(names=SENTIMENT_LABELS))
+    ds = ensure_eval_splits(ds, seed)
     
     cols_to_keep = ["input_ids", "attention_mask", "labels"]
     cols_to_remove = [c for c in ds["train"].column_names if c not in cols_to_keep]
@@ -128,7 +144,7 @@ def load_sentiment_data(dataset_name: str, tokenizer, max_length: int = 128):
 class TrainConfig:
     base_model:        str   = "aubmindlab/bert-base-arabertv02-twitter"
     dialect_dataset:   str   = "drelhaj/Arabic-Dialects"
-    sentiment_dataset: str   = "ajgt_twitter_ar"
+    sentiment_dataset: str   = "komari6/ajgt_twitter_ar"
     output_dir:        str   = "./models/multitask_v2"
     epochs:            int   = 5
     batch_size:        int   = 32
@@ -154,10 +170,17 @@ class MultiTaskTrainer:
         ).to(self.device)
 
         dialect_ds   = load_dialect_data(config.dialect_dataset, self.tokenizer, config.max_length)
-        sentiment_ds = load_sentiment_data(config.sentiment_dataset, self.tokenizer, config.max_length)
+        sentiment_ds = load_sentiment_data(config.sentiment_dataset, self.tokenizer, config.max_length, config.seed)
 
         self.dial_train = DataLoader(dialect_ds["train"], batch_size=config.batch_size, shuffle=True)
         self.sent_train = DataLoader(sentiment_ds["train"], batch_size=config.batch_size, shuffle=True)
+        self.eval_loaders = {
+            split: {
+                "dialect": DataLoader(dialect_ds[split], batch_size=config.batch_size),
+                "sentiment": DataLoader(sentiment_ds[split], batch_size=config.batch_size),
+            }
+            for split in ("validation", "test")
+        }
 
         total_steps = max(len(self.dial_train), len(self.sent_train)) * config.epochs
         warmup_steps = int(total_steps * config.warmup_ratio)
@@ -167,7 +190,104 @@ class MultiTaskTrainer:
         self.criterion = nn.CrossEntropyLoss()
 
     def train(self):
-        pass # Full training logic omitted for brevity on local inference machine
+        logger.info("Starting multi-task training for %d epochs", self.cfg.epochs)
+
+        for epoch in range(1, self.cfg.epochs + 1):
+            self.model.train()
+            dial_iter = iter(self.dial_train)
+            sent_iter = iter(self.sent_train)
+            total_loss = 0.0
+            steps = max(len(self.dial_train), len(self.sent_train))
+
+            for step in range(steps):
+                self.optimiser.zero_grad()
+                loss = torch.tensor(0.0, device=self.device)
+
+                try:
+                    batch = next(dial_iter)
+                except StopIteration:
+                    dial_iter = iter(self.dial_train)
+                    batch = next(dial_iter)
+
+                logits = self.model(
+                    batch["input_ids"].to(self.device),
+                    batch["attention_mask"].to(self.device),
+                    task="dialect",
+                )
+                loss += self.cfg.dialect_weight * self.criterion(logits, batch["labels"].to(self.device))
+
+                try:
+                    batch = next(sent_iter)
+                except StopIteration:
+                    sent_iter = iter(self.sent_train)
+                    batch = next(sent_iter)
+
+                logits = self.model(
+                    batch["input_ids"].to(self.device),
+                    batch["attention_mask"].to(self.device),
+                    task="sentiment",
+                )
+                loss += (1 - self.cfg.dialect_weight) * self.criterion(logits, batch["labels"].to(self.device))
+
+                loss.backward()
+                nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                self.optimiser.step()
+                self.scheduler.step()
+                total_loss += loss.item()
+
+            avg_loss = total_loss / steps
+            dial_f1, sent_f1 = self._evaluate("validation")
+            logger.info(
+                "Epoch %d/%d  loss=%.4f  dialect_F1=%.4f  sentiment_F1=%.4f",
+                epoch, self.cfg.epochs, avg_loss, dial_f1, sent_f1,
+            )
+
+        dial_f1, sent_f1 = self._evaluate("test")
+        logger.info("Test  dialect_F1=%.4f  sentiment_F1=%.4f", dial_f1, sent_f1)
+        self._save()
+
+    @torch.no_grad()
+    def _evaluate(self, split: str) -> tuple[float, float]:
+        self.model.eval()
+
+        def eval_task(loader, task):
+            preds, labels_all = [], []
+            for batch in loader:
+                logits = self.model(
+                    batch["input_ids"].to(self.device),
+                    batch["attention_mask"].to(self.device),
+                    task=task,
+                )
+                preds.extend(logits.argmax(-1).cpu().numpy())
+                labels_all.extend(batch["labels"].numpy())
+            return f1_score(labels_all, preds, average="macro", zero_division=0)
+
+        dial_f1 = eval_task(self.eval_loaders[split]["dialect"], "dialect")
+        sent_f1 = eval_task(self.eval_loaders[split]["sentiment"], "sentiment")
+        return dial_f1, sent_f1
+
+    def _save(self):
+        out = Path(self.cfg.output_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        torch.save(self.model.state_dict(), out / "model.pt")
+        self.tokenizer.save_pretrained(str(out))
+        logger.info("Model saved to %s", out)
+
+
+def parse_args() -> TrainConfig:
+    parser = argparse.ArgumentParser(description="Multi-task Arabic NLP trainer")
+    parser.add_argument("--base_model",        default="aubmindlab/bert-base-arabertv02-twitter")
+    parser.add_argument("--dialect_dataset",   default="drelhaj/Arabic-Dialects")
+    parser.add_argument("--sentiment_dataset", default="komari6/ajgt_twitter_ar")
+    parser.add_argument("--output_dir",        default="./models/multitask_v2")
+    parser.add_argument("--epochs",            type=int,   default=5)
+    parser.add_argument("--batch_size",        type=int,   default=32)
+    parser.add_argument("--lr",                type=float, default=2e-5)
+    args = parser.parse_args()
+    return TrainConfig(**vars(args))
+
 
 if __name__ == "__main__":
-    pass
+    cfg = parse_args()
+    trainer = MultiTaskTrainer(cfg)
+    trainer.train()

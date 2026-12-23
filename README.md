@@ -36,7 +36,7 @@ The model was fine-tuned to handle real-world social media text using the follow
 | Dataset | Task | Size | Focus |
 |---------|------|------|-------|
 | `drelhaj/Arabic-Dialects` | Dialect ID | ~10K texts | 5 distinct regional variants |
-| `ajgt_twitter_ar` | Sentiment | 1.8K tweets | Jordanian/Levantine focus |
+| `komari6/ajgt_twitter_ar` | Sentiment | 1.8K tweets | Jordanian/Levantine focus |
 | `arbml/QADI` *(Optional)* | Dialect ID | ~540K tweets | 18 Country-level dialects |
 
 ---
@@ -127,12 +127,14 @@ To fine-tune the multi-task model on your own hardware or Google Colab:
 ```bash
 python -m training.train \
   --dialect_dataset  drelhaj/Arabic-Dialects \
-  --sentiment_dataset ajgt_twitter_ar \
+  --sentiment_dataset komari6/ajgt_twitter_ar \
   --base_model       aubmindlab/bert-base-arabertv02-twitter \
   --output_dir       ./models/multitask_v2 \
   --epochs           5 \
   --batch_size       32
 ```
+
+After each epoch the script reports macro-F1 on validation data, then once on the test split at the end. AJGT ships without evaluation splits, so 10% is held out for validation and 10% for testing.
 
 ---
 
